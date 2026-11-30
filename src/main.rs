@@ -8,8 +8,31 @@ use kairo::{
 };
 use std::{io, path::PathBuf};
 
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn viewport_uses_the_bundled_window_icon() {
+        let viewport = super::main_viewport();
+        let icon = viewport.icon.expect("window icon must be set");
+        let expected =
+            eframe::icon_data::from_png_bytes(include_bytes!("../assets/kairo-icon-192.png"))
+                .unwrap();
+        assert_eq!((icon.width, icon.height), (192, 192));
+        assert_eq!(icon.rgba, expected.rgba);
+    }
+}
+
+fn main_viewport() -> eframe::egui::ViewportBuilder {
+    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/kairo-icon-192.png"))
+        .expect("bundled Kairo window icon is invalid");
+    eframe::egui::ViewportBuilder::default()
+        .with_icon(icon)
+        .with_inner_size([390.0, 780.0])
+        .with_min_inner_size([320.0, 480.0])
+}
+
 fn main() -> eframe::Result {
-    let locale = Locale::system();
+    let system_locale = Locale::system();
     let config_file = config_path();
     let (mut config, config_error) = match load_config(&config_file) {
         Ok(config) => (config, None),
@@ -19,20 +42,23 @@ fn main() -> eframe::Result {
             Some(format!("{}: {e}", config_file.display())),
         ),
     };
+    let locale = config.locale.resolve();
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
         if arg == "--help" || arg == "-h" {
-            println!("Kairo\n\n--stream1 PATH\n--stream2 PATH");
+            println!("Kairo\n\n--open PATH (repeatable)\n--stream1 PATH\n--stream2 PATH");
             return Ok(());
         }
-        let index = if arg == "--stream1" {
-            0
+        let index = if arg == "--open" {
+            None
+        } else if arg == "--stream1" {
+            Some(0)
         } else if arg == "--stream2" {
-            1
+            Some(1)
         } else {
             eprintln!(
                 "{}: {}",
-                locale.text("unknown_argument"),
+                system_locale.text("unknown_argument"),
                 arg.to_string_lossy()
             );
             std::process::exit(2);
@@ -41,12 +67,24 @@ fn main() -> eframe::Result {
             eprintln!("{} {}", locale.text("missing_path"), arg.to_string_lossy());
             std::process::exit(2);
         };
-        config.stream_paths[index] = PathBuf::from(path);
+        let path = PathBuf::from(path);
+        if let Some(index) = index.filter(|&index| index < config.open_tabs.len()) {
+            if let Some(existing) = config
+                .open_tabs
+                .iter()
+                .position(|p| kairo::storage::same_path(p, &path))
+            {
+                config.select_tab(existing);
+            } else {
+                config.open_tabs[index] = path;
+                config.active_tab = Some(index);
+            }
+        } else {
+            config.open_tab(path);
+        }
     }
     let options = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default()
-            .with_inner_size([390.0, 780.0])
-            .with_min_inner_size([320.0, 480.0]),
+        viewport: main_viewport(),
         ..Default::default()
     };
     eframe::run_native(

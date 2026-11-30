@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 pub struct Task {
     pub text: String,
     pub done: bool,
+    #[serde(default)]
+    pub recurring: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,12 +28,14 @@ impl Stream {
         if self.date.as_str() >= today {
             return false;
         }
-        self.ghosts.extend(
-            self.tasks
-                .drain(..)
-                .filter(|task| !task.done)
-                .map(|task| task.text),
-        );
+        for mut task in std::mem::take(&mut self.tasks) {
+            if task.recurring {
+                task.done = false;
+                self.tasks.push(task);
+            } else if !task.done {
+                self.ghosts.push(task.text);
+            }
+        }
         self.date = today.into();
         true
     }
@@ -52,5 +56,30 @@ impl Stream {
         let task = self.tasks.remove(from);
         self.tasks.insert(to, task);
         true
+    }
+
+    pub fn move_to_top(&mut self, index: usize) -> bool {
+        self.reorder(index, 0)
+    }
+
+    pub fn move_up(&mut self, index: usize) -> bool {
+        index > 0 && self.reorder(index, index - 1)
+    }
+
+    pub fn move_down(&mut self, index: usize) -> bool {
+        index < self.tasks.len().saturating_sub(1) && self.reorder(index, index + 2)
+    }
+
+    pub fn move_to_bottom(&mut self, index: usize) -> bool {
+        self.reorder(index, self.tasks.len())
+    }
+
+    pub fn toggle_recurring(&mut self, index: usize) -> bool {
+        if let Some(task) = self.tasks.get_mut(index) {
+            task.recurring = !task.recurring;
+            true
+        } else {
+            false
+        }
     }
 }

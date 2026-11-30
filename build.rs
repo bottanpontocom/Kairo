@@ -10,4 +10,12 @@ fn main() {
         println!("cargo:rerun-if-changed={}", path.display());
         println!("cargo:rustc-env={variable}={}", path.display());
     }
+    let icon = assets.join("kairo-icon.ico");
+    println!("cargo:rerun-if-changed={}", icon.display());
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        winres::WindowsResource::new()
+            .set_icon(icon.to_str().expect("icon path is not valid UTF-8"))
+            .compile()
+            .expect("failed to embed Windows application icon");
+    }
 }
